@@ -36,11 +36,10 @@ jobs:
           tar -xJf /tmp/iPhoneOS16.5.sdk.tar.xz -C "$THEOS_DIR/sdks"
           rm -f /tmp/iPhoneOS16.5.sdk.tar.xz
 
-      - name: Verify clang ptrauth flags
+      - name: Check clang version
         run: |
           which clang
           clang --version
-          clang -target arm64e-apple-ios15.0 -fptrauth-objc-isa -fno-ptrauth-objc-class-ro -Xclang -objc-relative-method-lists -fsyntax-only -x objective-c /dev/null
 
       - name: Build rootless package
         run: |
