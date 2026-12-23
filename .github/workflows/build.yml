@@ -36,9 +36,12 @@ jobs:
           rm -f /tmp/toolchain.tar.xz
 
           BIN_DIR="$THEOS_DIR/toolchain/linux/iphone/bin"
+          RES_DIR="$(/usr/bin/clang-21 -print-resource-dir)"
+          rm -rf "$THEOS_DIR/toolchain/linux/iphone/lib/swift/clang"
+          ln -s "$RES_DIR" "$THEOS_DIR/toolchain/linux/iphone/lib/swift/clang"
           rm -f "$BIN_DIR/clang" "$BIN_DIR/clang++"
-          printf '#!/usr/bin/env bash\nexec /usr/bin/clang-21 -B"%s" "$@"\n' "$BIN_DIR" > "$BIN_DIR/clang"
-          printf '#!/usr/bin/env bash\nexec /usr/bin/clang++-21 -B"%s" "$@"\n' "$BIN_DIR" > "$BIN_DIR/clang++"
+          printf '#!/usr/bin/env bash\nexec /usr/bin/clang-21 -resource-dir "%s" -B"%s" "$@"\n' "$RES_DIR" "$BIN_DIR" > "$BIN_DIR/clang"
+          printf '#!/usr/bin/env bash\nexec /usr/bin/clang++-21 -resource-dir "%s" -B"%s" "$@"\n' "$RES_DIR" "$BIN_DIR" > "$BIN_DIR/clang++"
           chmod +x "$BIN_DIR/clang" "$BIN_DIR/clang++"
           echo "$BIN_DIR" >> "$GITHUB_PATH"
 
