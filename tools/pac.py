@@ -86,8 +86,16 @@ def check(path):
         for i, w in enumerate(words):
             if is_pacda(w):
                 disc = (w >> 5) & 0x1F
-                if not any(is_movk_isa_discriminator(words[k], disc)
-                           for k in range(max(0, i - 4), i)):
+                disc_regs = {disc}
+                found = False
+                for k in range(i - 1, max(-1, i - 17), -1):
+                    wk = words[k]
+                    if any(is_movk_isa_discriminator(wk, r) for r in disc_regs):
+                        found = True
+                        break
+                    if (wk & 0xFFE0FC00) == 0xAA0003E0 and (wk & 0x1F) in disc_regs:
+                        disc_regs.add((wk >> 16) & 0x1F)
+                if not found:
                     bad_schema.append(text['addr'] + 4 * i)
         print(f'{path} [{arch}]: block-isa loads={len(sites)} '
               f'pacda={pacda} pacia={pacia} '
