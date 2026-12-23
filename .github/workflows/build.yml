@@ -1,4 +1,4 @@
-name: Build GraceSplit (iOS 15+ Rootless & Roothide)
+name: Build
 
 on:
   push:
@@ -8,15 +8,24 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-22.04
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install build dependencies and Clang 21 (ptrauth-objc-isa)
+      - name: Install dependencies and Clang 21
         run: |
           sudo apt-get update
           sudo apt-get install -y fakeroot dpkg perl xz-utils curl git python3 libtinfo6 libncurses6 lsb-release wget software-properties-common gnupg
@@ -25,7 +34,7 @@ jobs:
           sudo /tmp/llvm.sh 21
           sudo apt-get install -y clang-21 lld-21
 
-      - name: Setup Theos (roothide/theos), Linux iOS linker/tools, Clang 21 wrapper, and iPhoneOS 16.5 SDK
+      - name: Setup Theos and iPhoneOS 16.5 SDK
         run: |
           THEOS_DIR="$HOME/theos"
           echo "THEOS=$THEOS_DIR" >> "$GITHUB_ENV"
@@ -49,26 +58,64 @@ jobs:
           tar -xJf /tmp/iPhoneOS16.5.sdk.tar.xz -C "$THEOS_DIR/sdks"
           rm -f /tmp/iPhoneOS16.5.sdk.tar.xz
 
-      - name: Verify Clang 21 ptrauth support
-        run: |
-          which clang
-          clang --version
-          clang -target arm64e-apple-ios15.0 -fptrauth-objc-isa -fno-ptrauth-objc-class-ro -Xclang -objc-relative-method-lists -fsyntax-only -x objective-c /dev/null
-
-      - name: Build rootless package
+      - name: Build rootless and roothide packages
         run: |
           make clean
           make package FINALPACKAGE=1 TARGET=iphone:clang:16.5:15.0 THEOS_PACKAGE_SCHEME=rootless
-
-      - name: Build roothide package
-        run: |
           make clean
           make package FINALPACKAGE=1 TARGET=iphone:clang:16.5:15.0 THEOS_PACKAGE_SCHEME=roothide
+          (cd packages && sha256sum ./*.deb > SHA256SUMS)
           ls -la packages/
 
       - name: Upload deb artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: gracesplit-ios15-debs
-          path: packages/*.deb
+          name: gracesplit-debs
+          path: |
+            packages/*.deb
+            packages/SHA256SUMS
           if-no-files-found: error
+
+  pages:
+    name: Deploy APT Repo
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dpkg-dev
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dpkg-dev
+
+      - name: Download deb artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: gracesplit-debs
+          path: build/packages
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        id: pages
+
+      - name: Build APT repository
+        run: |
+          rm -rf build/pages
+          mkdir -p build/pages
+          cp -R docs/. build/pages/
+          chmod +x scripts/build-apt-repo.sh
+          scripts/build-apt-repo.sh build/packages build/pages "${{ steps.pages.outputs.base_url }}/"
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/pages
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
