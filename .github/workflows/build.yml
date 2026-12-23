@@ -10,7 +10,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout repository
@@ -18,17 +18,29 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          brew install ldid xz
+          sudo apt-get update
+          sudo apt-get install -y fakeroot dpkg perl xz-utils curl git python3 libtinfo6 libncurses6
 
-      - name: Setup Theos (roothide/theos) and iPhoneOS SDK
+      - name: Setup Theos (roothide/theos), Apple/Swift Linux toolchain, and iPhoneOS 16.5 SDK
         run: |
           THEOS_DIR="$HOME/theos"
           echo "THEOS=$THEOS_DIR" >> "$GITHUB_ENV"
           git clone --recursive --depth 1 https://github.com/roothide/theos.git "$THEOS_DIR"
-          mkdir -p "$THEOS_DIR/sdks"
+          mkdir -p "$THEOS_DIR/toolchain" "$THEOS_DIR/sdks"
+          curl -fsSL "https://github.com/kabiroberai/swift-toolchain-linux/releases/download/v2.3.0/swift-5.8-ubuntu22.04.tar.xz" -o /tmp/toolchain.tar.xz
+          tar -xJf /tmp/toolchain.tar.xz -C "$THEOS_DIR/toolchain"
+          rm -f /tmp/toolchain.tar.xz
+          ls -la "$THEOS_DIR/toolchain" "$THEOS_DIR/toolchain/linux/iphone/bin" | head -n 40
+          echo "$THEOS_DIR/toolchain/linux/iphone/bin" >> "$GITHUB_PATH"
           curl -fsSL "https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz" -o /tmp/iPhoneOS16.5.sdk.tar.xz
-          tar -xf /tmp/iPhoneOS16.5.sdk.tar.xz -C "$THEOS_DIR/sdks"
+          tar -xJf /tmp/iPhoneOS16.5.sdk.tar.xz -C "$THEOS_DIR/sdks"
           rm -f /tmp/iPhoneOS16.5.sdk.tar.xz
+
+      - name: Verify clang ptrauth flags
+        run: |
+          which clang
+          clang --version
+          clang -target arm64e-apple-ios15.0 -fptrauth-objc-isa -fno-ptrauth-objc-class-ro -Xclang -objc-relative-method-lists -fsyntax-only -x objective-c /dev/null
 
       - name: Build rootless package
         run: |
