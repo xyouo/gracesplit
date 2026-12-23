@@ -10,11 +10,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
-    strategy:
-      fail-fast: false
-      matrix:
-        scheme: [rootless, roothide]
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repository
@@ -34,14 +30,20 @@ jobs:
           tar -xf /tmp/iPhoneOS16.5.sdk.tar.xz -C "$THEOS_DIR/sdks"
           rm -f /tmp/iPhoneOS16.5.sdk.tar.xz
 
-      - name: Build package (${{ matrix.scheme }})
+      - name: Build rootless package
         run: |
-          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=${{ matrix.scheme }}
+          make clean
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+
+      - name: Build roothide package
+        run: |
+          make clean
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
           ls -la packages/
 
-      - name: Upload deb artifact (${{ matrix.scheme }})
+      - name: Upload deb artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: gracesplit-${{ matrix.scheme }}
+          name: gracesplit-ios15-debs
           path: packages/*.deb
           if-no-files-found: error
