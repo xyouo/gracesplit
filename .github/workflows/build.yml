@@ -16,12 +16,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install build dependencies
+      - name: Install build dependencies and Clang 21 (ptrauth-objc-isa)
         run: |
           sudo apt-get update
-          sudo apt-get install -y fakeroot dpkg perl xz-utils curl git python3 libtinfo6 libncurses6
+          sudo apt-get install -y fakeroot dpkg perl xz-utils curl git python3 libtinfo6 libncurses6 lsb-release wget software-properties-common gnupg
+          wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
+          chmod +x /tmp/llvm.sh
+          sudo /tmp/llvm.sh 21
+          sudo apt-get install -y clang-21 lld-21
 
-      - name: Setup Theos (roothide/theos), Apple/Swift Linux toolchain, and iPhoneOS 16.5 SDK
+      - name: Setup Theos (roothide/theos), Linux iOS linker/tools, Clang 21 wrapper, and iPhoneOS 16.5 SDK
         run: |
           THEOS_DIR="$HOME/theos"
           echo "THEOS=$THEOS_DIR" >> "$GITHUB_ENV"
@@ -30,16 +34,23 @@ jobs:
           curl -fsSL "https://github.com/kabiroberai/swift-toolchain-linux/releases/download/v2.3.0/swift-5.8-ubuntu22.04.tar.xz" -o /tmp/toolchain.tar.xz
           tar -xJf /tmp/toolchain.tar.xz -C "$THEOS_DIR/toolchain"
           rm -f /tmp/toolchain.tar.xz
-          ls -la "$THEOS_DIR/toolchain" "$THEOS_DIR/toolchain/linux/iphone/bin" | head -n 40
-          echo "$THEOS_DIR/toolchain/linux/iphone/bin" >> "$GITHUB_PATH"
+
+          BIN_DIR="$THEOS_DIR/toolchain/linux/iphone/bin"
+          rm -f "$BIN_DIR/clang" "$BIN_DIR/clang++"
+          printf '#!/usr/bin/env bash\nexec /usr/bin/clang-21 -B"%s" "$@"\n' "$BIN_DIR" > "$BIN_DIR/clang"
+          printf '#!/usr/bin/env bash\nexec /usr/bin/clang++-21 -B"%s" "$@"\n' "$BIN_DIR" > "$BIN_DIR/clang++"
+          chmod +x "$BIN_DIR/clang" "$BIN_DIR/clang++"
+          echo "$BIN_DIR" >> "$GITHUB_PATH"
+
           curl -fsSL "https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz" -o /tmp/iPhoneOS16.5.sdk.tar.xz
           tar -xJf /tmp/iPhoneOS16.5.sdk.tar.xz -C "$THEOS_DIR/sdks"
           rm -f /tmp/iPhoneOS16.5.sdk.tar.xz
 
-      - name: Check clang version
+      - name: Verify Clang 21 ptrauth support
         run: |
           which clang
           clang --version
+          clang -target arm64e-apple-ios15.0 -fptrauth-objc-isa -fno-ptrauth-objc-class-ro -Xclang -objc-relative-method-lists -fsyntax-only -x objective-c /dev/null
 
       - name: Build rootless package
         run: |
