@@ -414,7 +414,7 @@ double gsHostCornerRadius(UIView *host, UIView *page);
 UIColor *gsHueColor(double *weights, double *blues, double *greens, double *reds, int bucket);
 NSArray *gsIconColors(UIImage *image);
 BOOL gsIconModelHook(id self, SEL _cmd, id argument);
-BOOL gsInMultitasking(id self, SEL _cmd, NSInteger location, CGPoint translation);
+BOOL gsInMultitasking(id self, SEL _cmd, CGPoint location, CGPoint translation);
 void gsInstallKeyboardObservers(void);
 void gsInstallScrollViewHook(id scrollView);
 void gsInstallSwitcherHooks(void);
@@ -760,6 +760,7 @@ NSString *gsWebClipIdFromLayout(id layout);
 NSString *gsWebClipKeyName(void);
 id gsWebClipWithId(NSString *clipId);
 GSWindowLayout gsWindowGeom(UIWindow *window);
+UIWindowScene *gsMainWindowScene(void);
 UIWindow *gsWindowWithScene(Class cls, UIWindowScene *scene);
 
 extern int gsKbWillShowToken;

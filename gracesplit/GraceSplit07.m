@@ -271,7 +271,7 @@ NSString *gsFBSceneManagerClassName(void) {
 
 BOOL gsScreenInsets(UIEdgeInsets *insets, double *statusHeight, UIEdgeInsets *periphery) {
     if (!gsSceneInsetsReady) {
-        id scene = [gsSceneManager() windowScene];
+        id scene = gsMainWindowScene();
         static const uint8_t sceneCipher[] = {145, 123, 238, 72, 217, 154, 13, 185, 35};
         SEL selector = NSSelectorFromString(gsDecode(sceneCipher, 9, 'o', -0x32));
         id fbScene = [scene respondsToSelector:selector] ? ((id (*)(id, SEL))objc_msgSend)(scene, selector) : nil;

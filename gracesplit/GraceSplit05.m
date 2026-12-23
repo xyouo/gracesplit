@@ -1599,7 +1599,14 @@ NSString *gsSBMainSwitcherCoordinatorName(void) {
     static const uint8_t cipher[] = {94, 196, 178, 25, 152, 4, 176, 43, 188, 58,
         164, 40, 220, 64, 232, 75, 243, 98, 253, 103, 237, 150, 22, 158, 38, 177,
         56, 162, 45, 171, 85, 213, 89, 201, 109};
-    return gsDecodeObfuscated(cipher, 35, 0x79, 0xd);
+    NSString *name = gsDecodeObfuscated(cipher, 35, 0x79, 0xd);
+    if (NSClassFromString(name)) {
+        return name;
+    }
+    if (NSClassFromString(@"SBMainSwitcherViewController")) {
+        return @"SBMainSwitcherViewController";
+    }
+    return name;
 }
 
 NSString *gsAppLayoutsSelectorName(void) {

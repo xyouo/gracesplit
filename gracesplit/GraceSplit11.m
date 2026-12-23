@@ -328,7 +328,7 @@ void gsEnsureKeyboardWindow(void) {
     if (gsKeyboardWindow) {
         return;
     }
-    id scene = [gsSceneManager() windowScene];
+    id scene = gsMainWindowScene();
     UIWindow *window = gsWindowWithScene([_G0d5e4b2e class], scene);
     window.windowLevel = UIWindowLevelStatusBar - 2.0 + 1.8;
     window.backgroundColor = UIColor.clearColor;
@@ -771,7 +771,12 @@ BOOL gsKeyboardHeight(double *height) {
             return YES;
         }
         id frameValue = [keyboards valueForKey:@"keyboardFrameIncludingRemoteIAV"];
-        id positionValue = [keyboards valueForKey:@"keyboardPosition"];
+        id positionValue = nil;
+        @try {
+            positionValue = [keyboards valueForKey:@"keyboardPosition"];
+        } @catch (NSException *exception) {
+            positionValue = nil;
+        }
         double frameHeight = 0;
         if ([frameValue isKindOfClass:NSValue.class]) {
             frameHeight = [frameValue CGRectValue].size.height;
@@ -1066,7 +1071,7 @@ void gsShelveSplitItem(_G573996df *item) {
                 gsApplySceneValues(settings, values);
             };
             @try {
-                id windowScene = [gsSceneManager() windowScene];
+                id windowScene = gsMainWindowScene();
                 static const unsigned char cipherA[] = {241, 168, 113, 91, 1, 231, 206, 134, 120,
                                                        42, 10, 248, 174, 179, 86, 48, 9, 194,
                                                        182, 98, 116, 58, 226, 218, 131};
@@ -1380,7 +1385,7 @@ void gsSwitcherPanEnded(id self, SEL _cmd, id gesture) {
             }
             if (container) {
                 if (!gsSnapshotWindow) {
-                    id scene = [gsSceneManager() windowScene];
+                    id scene = gsMainWindowScene();
                     UIWindow *window = gsWindowWithScene([_G0d5e4b2e class], scene);
                     window.userInteractionEnabled = NO;
                     window.backgroundColor = UIColor.clearColor;
@@ -1509,9 +1514,9 @@ void gsSwitcherPanEnded(id self, SEL _cmd, id gesture) {
     }
 }
 
-BOOL gsInMultitasking(id self, SEL _cmd, NSInteger location, CGPoint translation) {
+BOOL gsInMultitasking(id self, SEL _cmd, CGPoint location, CGPoint translation) {
     if (gsSwitcherPanState == 0) {
-        return ((BOOL (*)(id, SEL, NSInteger, CGPoint))gsOrigInMultitasking)(
+        return ((BOOL (*)(id, SEL, CGPoint, CGPoint))gsOrigInMultitasking)(
             self, _cmd, location, translation);
     }
     return NO;
@@ -1543,7 +1548,7 @@ void gsShowSwitcherHint(NSString *text) {
         return;
     }
     if (!gsSwitcherHintWindow) {
-        id scene = [gsSceneManager() windowScene];
+        id scene = gsMainWindowScene();
         UIWindow *window = gsWindowWithScene([_G0d5e4b2e class], scene);
         window.userInteractionEnabled = NO;
         window.backgroundColor = UIColor.clearColor;

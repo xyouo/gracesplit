@@ -1,0 +1,47 @@
+name: Build GraceSplit (iOS 15+ Rootless & Roothide)
+
+on:
+  push:
+    branches:
+      - main
+      - "ios15*"
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        scheme: [rootless, roothide]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          brew install ldid xz
+
+      - name: Setup Theos (roothide/theos) and iPhoneOS SDK
+        run: |
+          THEOS_DIR="$HOME/theos"
+          echo "THEOS=$THEOS_DIR" >> "$GITHUB_ENV"
+          git clone --recursive --depth 1 https://github.com/roothide/theos.git "$THEOS_DIR"
+          mkdir -p "$THEOS_DIR/sdks"
+          curl -fsSL "https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz" -o /tmp/iPhoneOS16.5.sdk.tar.xz
+          tar -xf /tmp/iPhoneOS16.5.sdk.tar.xz -C "$THEOS_DIR/sdks"
+          rm -f /tmp/iPhoneOS16.5.sdk.tar.xz
+
+      - name: Build package (${{ matrix.scheme }})
+        run: |
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=${{ matrix.scheme }}
+          ls -la packages/
+
+      - name: Upload deb artifact (${{ matrix.scheme }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: gracesplit-${{ matrix.scheme }}
+          path: packages/*.deb
+          if-no-files-found: error

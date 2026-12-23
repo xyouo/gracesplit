@@ -876,7 +876,7 @@ void gsShowCaps(double level, NSArray *caps, BOOL changed) {
         return;
     }
     if (!gsCapsWindow) {
-        id scene = [gsSceneManager() windowScene];
+        id scene = gsMainWindowScene();
         _G0d5e4b2e *window = gsWindowWithScene([_G0d5e4b2e class], scene);
         window.backgroundColor = [UIColor clearColor];
         window.userInteractionEnabled = NO;
@@ -1137,7 +1137,7 @@ void gsOpenSplitPair(_G1027eee4 *pair) {
     if ((topLoading || bottomLoading) && orientation >= 1 && orientation <= 2) {
         [gsSplitOverlayWindow removeFromSuperview];
         gsSplitOverlayWindow.hidden = YES;
-        id scene = [gsSceneManager() windowScene];
+        id scene = gsMainWindowScene();
         _G0d5e4b2e *window = gsWindowWithScene([_G0d5e4b2e class], scene);
         window.frame = [UIScreen mainScreen].bounds;
         window.userInteractionEnabled = NO;

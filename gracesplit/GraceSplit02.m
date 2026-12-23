@@ -1269,7 +1269,7 @@ void gsApplyOrientation(_G573996df *item) {
 
 void gsBuildFloatWindow(CGPoint spot, _G573996df *item) {
     item.sceneView = gsMakeSceneView(item);
-    id scene = [gsSceneManager() windowScene];
+    id scene = gsMainWindowScene();
     _G0d5e4b2e *window = (_G0d5e4b2e *)gsWindowWithScene(_G0d5e4b2e.class, scene);
     window.windowLevel = UIWindowLevelStatusBar + 20.0;
     window.backgroundColor = UIColor.clearColor;
