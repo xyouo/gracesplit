@@ -600,12 +600,12 @@ static void gsEnsureSplitViewportPan(_G573996df *item) {
     (void)item;
     Class managerClass = NSClassFromString(gsGestureManagerClassName());
     id manager = [managerClass respondsToSelector:@selector(sharedInstance)]
-        ? [managerClass sharedInstance] : nil;
+        ? ((id (*)(id, SEL))objc_msgSend)(managerClass, @selector(sharedInstance)) : nil;
     id gestureWindow = [manager respondsToSelector:@selector(windowForSystemGestures)]
-        ? [manager windowForSystemGestures] : nil;
+        ? ((id (*)(id, SEL))objc_msgSend)(manager, @selector(windowForSystemGestures)) : nil;
     id gestureView = gestureWindow;
     if ([gestureWindow respondsToSelector:@selector(_systemGestureView)]) {
-        gestureView = [gestureWindow _systemGestureView];
+        gestureView = ((id (*)(id, SEL))objc_msgSend)(gestureWindow, @selector(_systemGestureView));
     }
     if ([gestureView isKindOfClass:UIView.class]) {
         if (gsSplitViewportGesture.view != gestureView) {
