@@ -666,6 +666,7 @@ void gsSplitMenuOrientation(_G573996df *item);
 void gsSplitMenuFit(_G573996df *item);
 BOOL gsIsSplitFitMode(_G573996df *item);
 void gsSyncSceneReferenceSize(_G573996df *item, CGSize refSize, NSInteger contentOri, NSInteger containerOri);
+void gsCleanupSplitViewport(_G573996df *item);
 void gsSplitMenuRename(_G573996df *item, CGSize size);
 void gsSplitMenuSearchTick(__weak _G573996df *item, NSTimer *timer);
 void gsSplitMenuSwap(_G573996df *item);

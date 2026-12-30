@@ -945,8 +945,7 @@ void gsLayoutKeyboardHost(_G573996df *item) {
             gsKeyboardHostHeight = height;
             gsSplitFrameStamp = width;
             CGRect rect = gsSplitFrameRect(width, height, item.splitRole);
-            double itemScale = (item.splitRole != 0 && item.scale > 0.01 && item.scale < 0.999) ? item.scale : 1.0;
-            double scale = (rect.size.width / width) / itemScale;
+            double scale = rect.size.width / width;
             UIView *superview = host.superview;
             CGPoint center = host.center;
             CGAffineTransform orient = gsOrientationTransform(gsOrientation);
@@ -978,6 +977,10 @@ void gsLayoutKeyboardHost(_G573996df *item) {
     }
     if (!CGAffineTransformEqualToTransform(host.transform, transform)) {
         host.transform = transform;
+    }
+    UIView *sceneClip = [item.clip viewWithTag:0x5150];
+    if (sceneClip != nil) {
+        sceneClip.clipsToBounds = !(transformed && item.splitRole == 1);
     }
     NSInteger role = item.splitRole;
     double now = CACurrentMediaTime();

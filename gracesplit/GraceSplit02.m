@@ -313,6 +313,7 @@ void gsLayoutFloatWindow(_G573996df *item) {
     if (item.clip && item.sceneView && item.sceneView.superview != item.clip) {
         [item.clip insertSubview:item.sceneView atIndex:0];
     }
+    gsCleanupSplitViewport(item);
     CGFloat wantScale = item.wantScale;
     NSInteger orientation = item.orientation;
     CGSize screen = gsFixedSize();

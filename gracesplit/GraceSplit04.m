@@ -527,6 +527,181 @@ void gsSetSplitCover(_G573996df *item, BOOL covered) {
 }
 
 
+static char gsSplitScrollOffsetKey;
+static char gsSplitScrollPanKey;
+static char gsSplitScrollTargetKey;
+static char gsSplitScrollStartKey;
+static char gsSplitScrollSeqKey;
+
+static double gsSplitScrollOffset(_G573996df *item) {
+    NSNumber *num = item ? objc_getAssociatedObject(item, &gsSplitScrollOffsetKey) : nil;
+    return [num isKindOfClass:[NSNumber class]] ? num.doubleValue : 0.0;
+}
+
+static void gsSetSplitScrollOffset(_G573996df *item, double offset) {
+    if (!item) return;
+    objc_setAssociatedObject(item, &gsSplitScrollOffsetKey, @(MAX(0.0, offset)), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static double gsSplitFullHeightForItem(_G573996df *item) {
+    CGSize screenSize = gsFixedSize();
+    return (NSUInteger)(item.orientation - 3) < 2 ? screenSize.width : screenSize.height;
+}
+
+static double gsSplitFullWidthForItem(_G573996df *item) {
+    CGSize screenSize = gsFixedSize();
+    return (NSUInteger)(item.orientation - 3) < 2 ? screenSize.height : screenSize.width;
+}
+
+static void gsUpdateScrollIndicator(_G573996df *item, UIView *sceneClip, double paneH, double fullH, double offset, BOOL active) {
+    UIView *bar = [sceneClip viewWithTag:0x5152];
+    double maxScroll = MAX(0.0, fullH - paneH);
+    if (maxScroll < 2.0) {
+        bar.alpha = 0.0;
+        return;
+    }
+    if (!bar) {
+        bar = [UIView new];
+        bar.tag = 0x5152;
+        bar.userInteractionEnabled = NO;
+        bar.backgroundColor = [UIColor colorWithWhite:0.6 alpha:0.65];
+        bar.layer.cornerRadius = 2.0;
+        bar.alpha = 0.0;
+        [sceneClip addSubview:bar];
+    }
+    double trackH = MAX(20.0, paneH - 28.0);
+    double thumbH = MAX(28.0, trackH * (paneH / MAX(fullH, 1.0)));
+    double progress = maxScroll > 0.0 ? MIN(MAX(offset / maxScroll, 0.0), 1.0) : 0.0;
+    double thumbY = 14.0 + progress * MAX(0.0, trackH - thumbH);
+    bar.frame = CGRectMake(sceneClip.bounds.size.width - 7.0, thumbY, 4.0, thumbH);
+    [sceneClip bringSubviewToFront:bar];
+    if (active) {
+        NSUInteger seq = [objc_getAssociatedObject(item, &gsSplitScrollSeqKey) unsignedIntegerValue] + 1;
+        objc_setAssociatedObject(item, &gsSplitScrollSeqKey, @(seq), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        bar.alpha = 1.0;
+    } else {
+        NSUInteger seq = [objc_getAssociatedObject(item, &gsSplitScrollSeqKey) unsignedIntegerValue] + 1;
+        objc_setAssociatedObject(item, &gsSplitScrollSeqKey, @(seq), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        __weak _G573996df *weakItem = item;
+        __weak UIView *weakBar = bar;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 750000000), dispatch_get_main_queue(), ^{
+            _G573996df *strongItem = weakItem;
+            UIView *strongBar = weakBar;
+            if (!strongItem || !strongBar) return;
+            NSUInteger cur = [objc_getAssociatedObject(strongItem, &gsSplitScrollSeqKey) unsignedIntegerValue];
+            if (cur == seq) {
+                [UIView animateWithDuration:0.25 animations:^{
+                    strongBar.alpha = 0.0;
+                }];
+            }
+        });
+    }
+}
+
+static void gsHandleSplitViewportPan(_G573996df *item, UIPanGestureRecognizer *gesture) {
+    if (!item || item.splitRole == 0 || gsSplitGestureArmed || gsSplitMiniRole == item.splitRole) {
+        return;
+    }
+    CGRect rect = gsSplitRectForRole(gsSplitRatioCurrent, item.splitRole);
+    double fullH = gsSplitFullHeightForItem(item);
+    double maxScroll = MAX(0.0, fullH - rect.size.height);
+    if (maxScroll < 2.0) {
+        return;
+    }
+    UIView *sceneClip = [item.clip viewWithTag:0x5150];
+    if (!sceneClip) return;
+    if (gesture.state == UIGestureRecognizerStateBegan) {
+        double cur = MIN(MAX(gsSplitScrollOffset(item), 0.0), maxScroll);
+        objc_setAssociatedObject(item, &gsSplitScrollStartKey, @(cur), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    double start = [objc_getAssociatedObject(item, &gsSplitScrollStartKey) doubleValue];
+    CGPoint trans = [gesture translationInView:item.clip];
+    double raw = start - trans.y;
+    if (gesture.state == UIGestureRecognizerStateBegan ||
+        gesture.state == UIGestureRecognizerStateChanged) {
+        double clamped = MIN(MAX(raw, 0.0), maxScroll);
+        gsSetSplitScrollOffset(item, clamped);
+        gsLayoutSplitItem(item);
+        gsUpdateScrollIndicator(item, sceneClip, rect.size.height, fullH, clamped, YES);
+    } else {
+        CGPoint vel = [gesture velocityInView:item.clip];
+        double target = raw - vel.y * 0.12;
+        target = MIN(MAX(target, 0.0), maxScroll);
+        if (target < 18.0) target = 0.0;
+        else if (maxScroll - target < 18.0) target = maxScroll;
+        gsSetSplitScrollOffset(item, target);
+        [UIView animateWithDuration:0.25 delay:0 usingSpringWithDamping:0.9
+              initialSpringVelocity:0 options:UIViewAnimationOptionAllowUserInteraction
+                         animations:^{
+            gsLayoutSplitItem(item);
+            gsUpdateScrollIndicator(item, sceneClip, rect.size.height, fullH, target, NO);
+        } completion:nil];
+    }
+}
+
+static void gsEnsureSplitViewportPan(_G573996df *item) {
+    if (!item || !item.clip) return;
+    UIPanGestureRecognizer *pan = objc_getAssociatedObject(item, &gsSplitScrollPanKey);
+    if (pan && pan.view == item.clip) return;
+    if (pan) {
+        [pan.view removeGestureRecognizer:pan];
+    }
+    _G61912705 *target = [_G61912705 new];
+    __weak _G573996df *weakItem = item;
+    target.block = (void (^)(void))^(UIPanGestureRecognizer *gesture) {
+        gsHandleSplitViewportPan(weakItem, gesture);
+    };
+    pan = [[UIPanGestureRecognizer alloc] initWithTarget:target action:@selector(fire:)];
+    pan.minimumNumberOfTouches = 2;
+    pan.maximumNumberOfTouches = 2;
+    pan.delaysTouchesBegan = NO;
+    pan.cancelsTouchesInView = YES;
+    [item.clip addGestureRecognizer:pan];
+    objc_setAssociatedObject(item, &gsSplitScrollTargetKey, target, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(item, &gsSplitScrollPanKey, pan, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+void gsCleanupSplitViewport(_G573996df *item) {
+    if (!item) return;
+    gsSetSplitScrollOffset(item, 0.0);
+    UIPanGestureRecognizer *pan = objc_getAssociatedObject(item, &gsSplitScrollPanKey);
+    if (pan) {
+        [pan.view removeGestureRecognizer:pan];
+        objc_setAssociatedObject(item, &gsSplitScrollPanKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(item, &gsSplitScrollTargetKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    UIView *sceneClip = [item.clip viewWithTag:0x5150];
+    if (sceneClip) {
+        if (item.sceneView && item.sceneView.superview == sceneClip) {
+            [item.clip insertSubview:item.sceneView atIndex:0];
+        }
+        [sceneClip removeFromSuperview];
+    }
+}
+
+static id gsCreateSceneTransitionContext(id scene) {
+    if (!scene) return nil;
+    if ([scene respondsToSelector:@selector(_createTransitionContext)]) {
+        @try {
+            return ((id (*)(id, SEL))objc_msgSend)(scene, @selector(_createTransitionContext));
+        } @catch (NSException *e) {
+        }
+    }
+    if ([scene respondsToSelector:@selector(specification)]) {
+        @try {
+            id spec = ((id (*)(id, SEL))objc_msgSend)(scene, @selector(specification));
+            if ([spec respondsToSelector:@selector(transitionContextClass)]) {
+                Class ctxCls = ((Class (*)(id, SEL))objc_msgSend)(spec, @selector(transitionContextClass));
+                if ([ctxCls respondsToSelector:@selector(transitionContext)]) {
+                    return ((id (*)(id, SEL))objc_msgSend)(ctxCls, @selector(transitionContext));
+                }
+            }
+        } @catch (NSException *e) {
+        }
+    }
+    return nil;
+}
+
 BOOL gsIsSplitFitMode(_G573996df *item) {
     if (item == nil || item.splitRole == 0) {
         return NO;
@@ -564,16 +739,19 @@ void gsSplitMenuFit(_G573996df *item) {
     if (gsSplitFitOverrides == nil) {
         gsSplitFitOverrides = [NSMutableDictionary dictionary];
     }
-    BOOL nextFit = !gsIsSplitFitMode(item);
-    gsSplitFitOverrides[item.bundleId] = @(nextFit);
+    BOOL nextCompat = !gsIsSplitFitMode(item);
+    gsSplitFitOverrides[item.bundleId] = @(nextCompat);
     CFPreferencesSetAppValue(CFSTR("splitFitApps"), (__bridge CFPropertyListRef)gsSplitFitOverrides, CFSTR("com.zer0.gracesplit"));
     CFPreferencesAppSynchronize(CFSTR("com.zer0.gracesplit"));
+    if (!nextCompat) {
+        gsSetSplitScrollOffset(item, 0.0);
+    }
     NSString *name = item.app ? [item.app displayName] : nil;
     if (!name.length) {
         name = item.bundleId;
     }
     gsShowToast([NSString stringWithFormat:@"%@ 已切换为%@", name,
-                 nextFit ? @"完整缩放" : @"自适应分屏"], 0, 2);
+                 nextCompat ? @"兼容滚动（双指滑动查看完整界面）" : @"自适应分屏"], 0, 2);
     gsUpdateSceneSettings(item);
     [UIView animateWithDuration:0.25 animations:^{
         gsLayoutSplitItem(item);
@@ -706,13 +884,28 @@ void gsUpdateSceneSettings(_G573996df *item) {
     }
     if (item.splitRole == 0) {
         [gsSceneSettingsValues removeObjectForKey:identifier];
+        gsSetSplitScrollOffset(item, 0.0);
     } else {
         gsSceneSettingsValues[identifier] = values;
     }
-    ((void (*)(id, SEL, id))objc_msgSend)(
-        scene, @selector(updateSettingsWithBlock:), ^(id settings) {
-            gsApplySceneSettingsBlock(values, settings);
-        });
+    SEL updateWithCtxSel = @selector(updateSettings:withTransitionContext:completion:);
+    id currentSettings = [scene respondsToSelector:@selector(settings)]
+                             ? ((id (*)(id, SEL))objc_msgSend)(scene, @selector(settings))
+                             : nil;
+    id mutableSettings = [currentSettings respondsToSelector:@selector(mutableCopy)]
+                             ? [currentSettings mutableCopy]
+                             : nil;
+    if (mutableSettings && [scene respondsToSelector:updateWithCtxSel]) {
+        gsApplySceneSettingsBlock(values, mutableSettings);
+        id ctx = gsCreateSceneTransitionContext(scene);
+        ((void (*)(id, SEL, id, id, id))objc_msgSend)(
+            scene, updateWithCtxSel, mutableSettings, ctx, nil);
+    } else {
+        ((void (*)(id, SEL, id))objc_msgSend)(
+            scene, @selector(updateSettingsWithBlock:), ^(id settings) {
+                gsApplySceneSettingsBlock(values, settings);
+            });
+    }
 }
 
 void gsAnimateItem(_G573996df *item, double scale, CGPoint spot, double lift,
@@ -1156,15 +1349,24 @@ UIColor *gsSplitCapColor(void) {
 }
 
 void gsLayoutSplitItem(_G573996df *item) {
+    UIView *sceneClip = [item.clip viewWithTag:0x5150];
+    if (item.clip != nil && sceneClip == nil) {
+        sceneClip = [UIView new];
+        sceneClip.tag = 0x5150;
+        sceneClip.clipsToBounds = YES;
+        sceneClip.backgroundColor = [UIColor clearColor];
+        [item.clip insertSubview:sceneClip atIndex:0];
+    }
     BOOL detached = NO;
     if (gsSplitGestureArmed == YES && item.sceneView.window != nil &&
-        item.sceneView.superview != item.clip) {
+        item.sceneView.superview != item.clip &&
+        item.sceneView.superview != sceneClip) {
         detached = YES;
     }
     if (!detached) {
-        if (item.clip != nil && item.sceneView != nil &&
-            item.sceneView.superview != item.clip) {
-            [item.clip insertSubview:item.sceneView atIndex:0];
+        if (sceneClip != nil && item.sceneView != nil &&
+            item.sceneView.superview != sceneClip) {
+            [sceneClip insertSubview:item.sceneView atIndex:0];
         }
     }
     CGRect rect = gsSplitRectForRole(gsSplitRatioCurrent, item.splitRole);
@@ -1192,8 +1394,11 @@ void gsLayoutSplitItem(_G573996df *item) {
     item.content.transform = CGAffineTransformMake(
         round(transform.a), round(transform.b), round(transform.c),
         round(transform.d), 0, 0);
-    UIView *clipHost = detached ? item.clip : item.sceneView.superview;
-    clipHost.frame = item.content.bounds;
+    item.clip.frame = item.content.bounds;
+    if (sceneClip != nil) {
+        sceneClip.frame = item.clip.bounds;
+        sceneClip.clipsToBounds = YES;
+    }
     double cornerRadius = gsDisplayCornerRadius();
     BOOL landscape = (NSUInteger)(gsOrientation - 3) < 2;
     double firstRadius = item.splitRole == 1 ? cornerRadius : 26;
@@ -1206,44 +1411,32 @@ void gsLayoutSplitItem(_G573996df *item) {
     item.clip.layer.cornerRadius = 0;
     item.clip.clipsToBounds = NO;
     item.clip.backgroundColor = [UIColor clearColor];
+    gsEnsureSplitViewportPan(item);
     if (!detached) {
-        CGSize screenSize = gsFixedSize();
-        BOOL fitMode = gsIsSplitFitMode(item);
-        if (fitMode) {
-            double sceneWidth = screenSize.width;
-            double sceneHeight = screenSize.height;
-            if ((NSUInteger)(item.orientation - 3) < 2) {
-                sceneWidth = screenSize.height;
-                sceneHeight = screenSize.width;
-            }
-            double fitScale = MIN(rect.size.width / MAX(sceneWidth, 1.0),
-                                  rect.size.height / MAX(sceneHeight, 1.0));
-            fitScale = MIN(MAX(fitScale, 0.15), 1.0);
-            item.scale = fitScale;
-            item.clip.backgroundColor = [UIColor systemBackgroundColor];
-            item.sceneView.transform = CGAffineTransformIdentity;
-            item.sceneView.bounds = CGRectMake(0, 0, sceneWidth, sceneHeight);
-            item.sceneView.center =
-                CGPointMake(rect.size.width * 0.5, rect.size.height * 0.5);
-            item.sceneView.transform = CGAffineTransformMakeScale(fitScale, fitScale);
-        } else {
-            double sceneWidth = rect.size.width;
-            double sceneHeight = rect.size.height;
-            if (gsSplitMiniRole == item.splitRole) {
-                NSInteger savedMini = gsSplitMiniRole;
-                gsSplitMiniRole = 0;
-                CGRect fullRect = gsSplitRectForRole(gsSplitRatioCurrent, item.splitRole);
-                gsSplitMiniRole = savedMini;
-                sceneWidth = fullRect.size.width;
-                sceneHeight = fullRect.size.height;
-            }
-            item.scale = 1;
-            item.clip.backgroundColor = [UIColor clearColor];
-            item.sceneView.transform = CGAffineTransformIdentity;
-            item.sceneView.bounds = CGRectMake(0, 0, sceneWidth, sceneHeight);
-            item.sceneView.center =
-                CGPointMake(sceneWidth * 0.5, sceneHeight * 0.5);
+        double fullW = gsSplitFullWidthForItem(item);
+        double fullH = gsSplitFullHeightForItem(item);
+        double maxScroll = MAX(0.0, fullH - rect.size.height);
+        double scrollOffset = MIN(MAX(gsSplitScrollOffset(item), 0.0), maxScroll);
+        gsSetSplitScrollOffset(item, scrollOffset);
+        BOOL compatMode = gsIsSplitFitMode(item);
+        double sceneWidth = rect.size.width;
+        double sceneHeight = rect.size.height;
+        if (compatMode || scrollOffset > 0.5) {
+            sceneWidth = MAX(rect.size.width, fullW);
+            sceneHeight = MAX(rect.size.height, fullH);
+        } else if (gsSplitMiniRole == item.splitRole) {
+            NSInteger savedMini = gsSplitMiniRole;
+            gsSplitMiniRole = 0;
+            CGRect fullRect = gsSplitRectForRole(gsSplitRatioCurrent, item.splitRole);
+            gsSplitMiniRole = savedMini;
+            sceneWidth = fullRect.size.width;
+            sceneHeight = fullRect.size.height;
         }
+        item.scale = 1;
+        item.sceneView.transform = CGAffineTransformIdentity;
+        item.sceneView.bounds = CGRectMake(0, 0, sceneWidth, sceneHeight);
+        item.sceneView.center =
+            CGPointMake(sceneWidth * 0.5, sceneHeight * 0.5 - scrollOffset);
     }
     gsClearSceneBackground(item);
     gsLayoutKeyboardHost(item);
@@ -1452,7 +1645,7 @@ void gsLayoutSplitMenu(_G573996df *item, double width, double height) {
         rotateButton.tag = 0x15;
         [toolbar addSubview:rotateButton];
         UIButton *fitButton =
-            gsSplitMenuButton(@"arrow.down.right.and.arrow.up.left", @"完整缩放", makeTarget(^(_G573996df *menuItem) {
+            gsSplitMenuButton(@"arrow.up.and.down.square", @"兼容滚动", makeTarget(^(_G573996df *menuItem) {
                 gsSplitMenuFit(menuItem);
             }));
         fitButton.tag = 0x17;
@@ -1584,10 +1777,10 @@ void gsLayoutSplitMenu(_G573996df *item, double width, double height) {
     UIButton *fitButton = (UIButton *)[menu viewWithTag:0x17];
     BOOL fitActive = gsIsSplitFitMode(item);
     [fitButton setImage:gsSymbolImage(14,
-        fitActive ? @"arrow.up.left.and.arrow.down.right" : @"arrow.down.right.and.arrow.up.left", 6)
+        fitActive ? @"arrow.up.and.down.square.fill" : @"arrow.up.and.down.square", 6)
                forState:UIControlStateNormal];
     fitButton.tintColor = fitActive ? [UIColor systemBlueColor] : [UIColor labelColor];
-    fitButton.accessibilityLabel = fitActive ? @"切到自适应分屏" : @"切到完整缩放";
+    fitButton.accessibilityLabel = fitActive ? @"切到自适应分屏" : @"切到兼容滚动";
     if (!layoutSignature) {
         layoutSignature = [NSString stringWithFormat:
             @"%@|%.3f|%.3f|%ld|%ld|%ld|%ld|%d|%d|%ld", item.bundleId ?: @"",
