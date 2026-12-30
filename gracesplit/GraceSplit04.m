@@ -224,11 +224,11 @@ void gsLoadPreferences(void) {
     BOOL kbWxGlobe = gsPrefBool(@"kbWxGlobe", YES);
     BOOL kbSpaceMic = gsPrefBool(@"kbSpaceMic", YES);
     BOOL landscapeIsland = gsPrefBool(@"landscapeIsland", NO);
-    BOOL splitFitDefault = gsPrefBool(@"splitFitDefault", NO);
-    id savedFitApps = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("splitFitApps"), CFSTR("com.zer0.gracesplit")));
+    BOOL splitFitDefault = gsPrefBool(@"splitScrollDefault", NO);
+    id savedFitApps = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("splitScrollApps"), CFSTR("com.zer0.gracesplit")));
     if ([savedFitApps isKindOfClass:[NSDictionary class]]) {
         gsSplitFitOverrides = [savedFitApps mutableCopy];
-    } else if (gsSplitFitOverrides == nil) {
+    } else {
         gsSplitFitOverrides = [NSMutableDictionary dictionary];
     }
     BOOL dimInactive = gsPrefBool(@"dimInactive", YES);
@@ -530,6 +530,69 @@ void gsSetSplitCover(_G573996df *item, BOOL covered) {
 
 static char gsSplitScrollOffsetKey;
 static char gsSplitScrollSeqKey;
+static char gsSplitScrollTouchedKey;
+static NSMutableDictionary *gsAutoScrollCompatCache;
+
+static BOOL gsSplitScrollUserTouched(_G573996df *item) {
+    NSNumber *num = item ? objc_getAssociatedObject(item, &gsSplitScrollTouchedKey) : nil;
+    return [num isKindOfClass:[NSNumber class]] && num.boolValue;
+}
+
+static void gsSetSplitScrollUserTouched(_G573996df *item, BOOL touched) {
+    if (!item) return;
+    objc_setAssociatedObject(item, &gsSplitScrollTouchedKey, @(touched), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static BOOL gsIsAutoScrollCompatApp(_G573996df *item) {
+    if (!item || !item.bundleId.length) return NO;
+    if (item.app && [item.app respondsToSelector:@selector(isClassic)]) {
+        if (((BOOL (*)(id, SEL))objc_msgSend)(item.app, @selector(isClassic))) {
+            return YES;
+        }
+    }
+    if (!gsAutoScrollCompatCache) {
+        gsAutoScrollCompatCache = [NSMutableDictionary dictionary];
+    }
+    NSNumber *cached = gsAutoScrollCompatCache[item.bundleId];
+    if (cached != nil) {
+        return cached.boolValue;
+    }
+    BOOL autoCompat = NO;
+    @try {
+        Class cls = NSClassFromString(gsLSApplicationProxyClassName());
+        id proxy = nil;
+        SEL sel = NSSelectorFromString(gsApplicationProxySelectorName());
+        if ([cls respondsToSelector:sel]) {
+            proxy = ((id (*)(id, SEL, id))objc_msgSend)(cls, sel, item.bundleId);
+        }
+        NSDictionary *info = nil;
+        SEL urlSel = NSSelectorFromString(gsBundleURLSelectorName());
+        if ([proxy respondsToSelector:urlSel]) {
+            NSURL *url = ((id (*)(id, SEL))objc_msgSend)(proxy, urlSel);
+            if (url) {
+                info = [NSDictionary dictionaryWithContentsOfURL:
+                    [url URLByAppendingPathComponent:@"Info.plist"]];
+            }
+        }
+        id families = info[@"UIDeviceFamily"];
+        if ([families isKindOfClass:[NSArray class]] && [families count] > 0) {
+            BOOL hasPhone = NO;
+            BOOL hasPad = NO;
+            for (id entry in families) {
+                NSInteger v = [entry integerValue];
+                if (v == 1) hasPhone = YES;
+                else if (v == 2) hasPad = YES;
+            }
+            if (hasPhone && !hasPad) {
+                autoCompat = YES;
+            }
+        }
+    } @catch (NSException *e) {
+        autoCompat = NO;
+    }
+    gsAutoScrollCompatCache[item.bundleId] = @(autoCompat);
+    return autoCompat;
+}
 
 static double gsSplitScrollOffset(_G573996df *item) {
     NSNumber *num = item ? objc_getAssociatedObject(item, &gsSplitScrollOffsetKey) : nil;
@@ -688,7 +751,7 @@ static void gsEnsureSplitViewportPan(_G573996df *item) {
     }
     if (hitRole == 0) return;
     _G573996df *item = gsSplitItem(hitRole);
-    if (!item || !item.clip) return;
+    if (!item || !item.clip || !gsIsSplitFitMode(item)) return;
     CGRect rect = gsSplitRectForRole(gsSplitRatioCurrent, hitRole);
     double fullH = gsSplitFullHeightForItem(item);
     double maxScroll = MAX(0.0, fullH - rect.size.height);
@@ -715,7 +778,7 @@ static void gsEnsureSplitViewportPan(_G573996df *item) {
     _tracking = NO;
     _role = 0;
     _G573996df *item = gsSplitItem(role);
-    if (!item || item.splitRole == 0) return;
+    if (!item || item.splitRole == 0 || !gsIsSplitFitMode(item)) return;
     CGRect rect = gsSplitRectForRole(gsSplitRatioCurrent, role);
     double fullH = gsSplitFullHeightForItem(item);
     double maxScroll = MAX(0.0, fullH - rect.size.height);
@@ -756,7 +819,7 @@ static void gsEnsureSplitViewportPan(_G573996df *item) {
         return;
     }
     _G573996df *item = gsSplitItem(_role);
-    if (!item || item.splitRole == 0) {
+    if (!item || item.splitRole == 0 || !gsIsSplitFitMode(item)) {
         _armed = NO;
         _tracking = NO;
         _role = 0;
@@ -780,6 +843,7 @@ static void gsEnsureSplitViewportPan(_G573996df *item) {
             return;
         }
         _tracking = YES;
+        gsSetSplitScrollUserTouched(item, YES);
         _startY = pt.y;
         _lastY = pt.y;
         _lastTime = CACurrentMediaTime();
@@ -835,6 +899,7 @@ static void gsEnsureSplitViewportPan(_G573996df *item) {
 void gsCleanupSplitViewport(_G573996df *item) {
     if (!item) return;
     gsSetSplitScrollOffset(item, 0.0);
+    gsSetSplitScrollUserTouched(item, NO);
     UIView *sceneClip = [item.clip viewWithTag:0x5150];
     if (sceneClip) {
         if (item.sceneView && item.sceneView.superview == sceneClip) {
@@ -877,7 +942,10 @@ BOOL gsIsSplitFitMode(_G573996df *item) {
             return overrideValue.boolValue;
         }
     }
-    return gsPrefSplitFitDefault;
+    if (gsPrefSplitFitDefault) {
+        return YES;
+    }
+    return gsIsAutoScrollCompatApp(item);
 }
 
 void gsSyncSceneReferenceSize(_G573996df *item, CGSize refSize, NSInteger contentOri, NSInteger containerOri) {
@@ -906,8 +974,9 @@ void gsSplitMenuFit(_G573996df *item) {
     }
     BOOL nextCompat = !gsIsSplitFitMode(item);
     gsSplitFitOverrides[item.bundleId] = @(nextCompat);
-    CFPreferencesSetAppValue(CFSTR("splitFitApps"), (__bridge CFPropertyListRef)gsSplitFitOverrides, CFSTR("com.zer0.gracesplit"));
+    CFPreferencesSetAppValue(CFSTR("splitScrollApps"), (__bridge CFPropertyListRef)gsSplitFitOverrides, CFSTR("com.zer0.gracesplit"));
     CFPreferencesAppSynchronize(CFSTR("com.zer0.gracesplit"));
+    gsSetSplitScrollUserTouched(item, NO);
     if (!nextCompat) {
         gsSetSplitScrollOffset(item, 0.0);
     }
@@ -1587,15 +1656,23 @@ void gsLayoutSplitItem(_G573996df *item) {
     item.clip.backgroundColor = [UIColor clearColor];
     gsEnsureSplitViewportPan(item);
     if (!detached) {
+        BOOL compatMode = gsIsSplitFitMode(item);
         double fullW = gsSplitFullWidthForItem(item);
         double fullH = gsSplitFullHeightForItem(item);
-        double maxScroll = MAX(0.0, fullH - rect.size.height);
-        double scrollOffset = MIN(MAX(gsSplitScrollOffset(item), 0.0), maxScroll);
+        double maxScroll = compatMode ? MAX(0.0, fullH - rect.size.height) : 0.0;
+        double scrollOffset = 0.0;
+        if (compatMode) {
+            if (item.splitRole == 2 && rect.size.height >= fullH * 0.65 &&
+                !gsSplitScrollUserTouched(item)) {
+                scrollOffset = maxScroll;
+            } else {
+                scrollOffset = MIN(MAX(gsSplitScrollOffset(item), 0.0), maxScroll);
+            }
+        }
         gsSetSplitScrollOffset(item, scrollOffset);
-        BOOL compatMode = gsIsSplitFitMode(item);
         double sceneWidth = rect.size.width;
         double sceneHeight = rect.size.height;
-        if (compatMode || scrollOffset > 0.5) {
+        if (compatMode) {
             sceneWidth = MAX(rect.size.width, fullW);
             sceneHeight = MAX(rect.size.height, fullH);
         } else if (gsSplitMiniRole == item.splitRole) {
