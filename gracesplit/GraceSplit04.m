@@ -223,6 +223,13 @@ void gsLoadPreferences(void) {
     BOOL kbWxGlobe = gsPrefBool(@"kbWxGlobe", YES);
     BOOL kbSpaceMic = gsPrefBool(@"kbSpaceMic", YES);
     BOOL landscapeIsland = gsPrefBool(@"landscapeIsland", NO);
+    BOOL splitFitDefault = gsPrefBool(@"splitFitDefault", NO);
+    id savedFitApps = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("splitFitApps"), CFSTR("com.zer0.gracesplit")));
+    if ([savedFitApps isKindOfClass:[NSDictionary class]]) {
+        gsSplitFitOverrides = [savedFitApps mutableCopy];
+    } else if (gsSplitFitOverrides == nil) {
+        gsSplitFitOverrides = [NSMutableDictionary dictionary];
+    }
     BOOL dimInactive = gsPrefBool(@"dimInactive", YES);
     BOOL throwClose = gsPrefBool(@"throwClose", YES);
     BOOL log = gsPrefBool(@"log", YES);
@@ -242,6 +249,7 @@ void gsLoadPreferences(void) {
     gsPrefKbWxGlobe = kbWxGlobe;
     gsPrefKbSpaceMic = kbSpaceMic;
     gsPrefLandscapeIsland = landscapeIsland;
+    gsPrefSplitFitDefault = splitFitDefault;
     gsPrefDimInactive = dimInactive;
     gsPrefThrowClose = throwClose;
     gsPrefLog = log;
@@ -251,6 +259,7 @@ void gsLoadPreferences(void) {
 
 void gsPreferencesChanged(void) {
     BOOL wasEnabled = gsPrefEnabled;
+    BOOL wasSplitFitDefault = gsPrefSplitFitDefault;
     gsLoadPreferences();
     if (wasEnabled == YES && (gsPrefEnabled & 1) == 0) {
         if (gsSplitTopBundleId != nil) {
@@ -263,13 +272,14 @@ void gsPreferencesChanged(void) {
     if ((gsPrefCompactKeyboard & 1) == 0) {
         gsPublishCompactKeyboardState(NO);
     }
-    if (gsLandscapeIslandApplied != gsPrefLandscapeIsland) {
+    if (gsLandscapeIslandApplied != gsPrefLandscapeIsland || wasSplitFitDefault != gsPrefSplitFitDefault) {
         for (NSInteger role = 1; role < 3; role++) {
             _G573996df *item = gsSplitItem(role);
             if ([item performSelector:@selector(scene)] != nil) {
                 gsUpdateSceneSettings(item);
             }
         }
+        gsLayoutSplitWindows();
     }
 }
 
@@ -517,6 +527,59 @@ void gsSetSplitCover(_G573996df *item, BOOL covered) {
 }
 
 
+BOOL gsIsSplitFitMode(_G573996df *item) {
+    if (item == nil || item.splitRole == 0) {
+        return NO;
+    }
+    if (item.bundleId.length > 0 && gsSplitFitOverrides != nil) {
+        NSNumber *overrideValue = gsSplitFitOverrides[item.bundleId];
+        if ([overrideValue isKindOfClass:[NSNumber class]]) {
+            return overrideValue.boolValue;
+        }
+    }
+    return gsPrefSplitFitDefault;
+}
+
+void gsSyncSceneReferenceSize(_G573996df *item, CGSize refSize, NSInteger contentOri, NSInteger containerOri) {
+    UIView *sceneView = item.sceneView;
+    if (sceneView == nil || refSize.width <= 1.0 || refSize.height <= 1.0) {
+        return;
+    }
+    SEL selBoth = @selector(setContentReferenceSize:withContentOrientation:andContainerOrientation:);
+    SEL selSingle = @selector(setContentReferenceSize:withInterfaceOrientation:);
+    if ([sceneView respondsToSelector:selBoth]) {
+        ((void (*)(id, SEL, CGSize, NSInteger, NSInteger))objc_msgSend)(
+            sceneView, selBoth, refSize, contentOri, containerOri);
+    } else if ([sceneView respondsToSelector:selSingle]) {
+        ((void (*)(id, SEL, CGSize, NSInteger))objc_msgSend)(
+            sceneView, selSingle, refSize, contentOri);
+    }
+}
+
+void gsSplitMenuFit(_G573996df *item) {
+    gsSetSplitMenuMode(item, 0);
+    if (item == nil || item.splitRole == 0 || item.bundleId.length == 0) {
+        return;
+    }
+    if (gsSplitFitOverrides == nil) {
+        gsSplitFitOverrides = [NSMutableDictionary dictionary];
+    }
+    BOOL nextFit = !gsIsSplitFitMode(item);
+    gsSplitFitOverrides[item.bundleId] = @(nextFit);
+    CFPreferencesSetAppValue(CFSTR("splitFitApps"), (__bridge CFPropertyListRef)gsSplitFitOverrides, CFSTR("com.zer0.gracesplit"));
+    CFPreferencesAppSynchronize(CFSTR("com.zer0.gracesplit"));
+    NSString *name = item.app ? [item.app displayName] : nil;
+    if (!name.length) {
+        name = item.bundleId;
+    }
+    gsShowToast([NSString stringWithFormat:@"%@ 已切换为%@", name,
+                 nextFit ? @"完整缩放" : @"自适应分屏"], 0, 2);
+    gsUpdateSceneSettings(item);
+    [UIView animateWithDuration:0.25 animations:^{
+        gsLayoutSplitItem(item);
+    }];
+}
+
 void gsUpdateSceneSettings(_G573996df *item) {
     id scene = [item performSelector:@selector(scene)];
     NSString *identifier = [scene performSelector:@selector(identifier)];
@@ -544,51 +607,69 @@ void gsUpdateSceneSettings(_G573996df *item) {
     CGSize screenSize = gsFixedSize();
     double width = screenSize.width;
     double height = screenSize.height;
+    BOOL fitMode = gsIsSplitFitMode(item);
+    BOOL enhancedWindowing = NO;
     if (item.splitRole != 0) {
         NSInteger desiredOrientation = gsSplitOrientationForItem(item);
         if (desiredOrientation != item.orientation) {
             item.orientation = desiredOrientation;
             gsApplyOrientation(item);
         }
-        CGRect rect = gsSplitRectForRole(gsSplitRatioCurrent, item.splitRole);
-        NSInteger savedMini = gsSplitMiniRole;
-        if (savedMini == item.splitRole) {
-            gsSplitMiniRole = 0;
-            rect = gsSplitRectForRole(gsSplitRatioCurrent, item.splitRole);
-        }
-        gsSplitMiniRole = savedMini;
-        width = rect.size.width;
-        height = rect.size.height;
-        if ((NSUInteger)(item.orientation - 3) < 2) {
-            double swap = width;
-            width = height;
-            height = swap;
-        }
-        if ((NSUInteger)(gsOrientation - 3) < 2) {
-            gsLandscapeIslandApplied = gsPrefLandscapeIsland;
-            CGAffineTransform transform = gsOrientationTransform(gsOrientation);
-            NSInteger islandRole = round(-transform.b) == -1 ? 1 : 2;
-            double inset = (item.splitRole == islandRole && gsPrefLandscapeIsland)
-                               ? safeInsets.top : 0;
-            double left = item.splitRole == 1 ? inset : 0;
-            double right = item.splitRole == 2 ? inset : 0;
-            safeInsets = UIEdgeInsetsMake(0, left, 21, right);
-            statusBarHeight = 0;
-            peripheryInsets = UIEdgeInsetsZero;
-        } else if (item.splitRole == 1) {
-            safeInsets.bottom = 0;
+        if (fitMode) {
+            // Keep full native scene geometry so the entire app UI renders without clipping,
+            // then scale proportionally inside gsLayoutSplitItem to fit the split pane.
+            width = screenSize.width;
+            height = screenSize.height;
+            if ((NSUInteger)(item.orientation - 3) < 2) {
+                double swap = width;
+                width = height;
+                height = swap;
+            }
+            enhancedWindowing = NO;
         } else {
-            safeInsets.top = 0;
-            statusBarHeight = 0;
-            peripheryInsets.top = 0;
+            CGRect rect = gsSplitRectForRole(gsSplitRatioCurrent, item.splitRole);
+            NSInteger savedMini = gsSplitMiniRole;
+            if (savedMini == item.splitRole) {
+                gsSplitMiniRole = 0;
+                rect = gsSplitRectForRole(gsSplitRatioCurrent, item.splitRole);
+            }
+            gsSplitMiniRole = savedMini;
+            width = rect.size.width;
+            height = rect.size.height;
+            if ((NSUInteger)(item.orientation - 3) < 2) {
+                double swap = width;
+                width = height;
+                height = swap;
+            }
+            if ((NSUInteger)(gsOrientation - 3) < 2) {
+                gsLandscapeIslandApplied = gsPrefLandscapeIsland;
+                CGAffineTransform transform = gsOrientationTransform(gsOrientation);
+                NSInteger islandRole = round(-transform.b) == -1 ? 1 : 2;
+                double inset = (item.splitRole == islandRole && gsPrefLandscapeIsland)
+                                   ? safeInsets.top : 0;
+                double left = item.splitRole == 1 ? inset : 0;
+                double right = item.splitRole == 2 ? inset : 0;
+                safeInsets = UIEdgeInsetsMake(0, left, 21, right);
+                statusBarHeight = 0;
+                peripheryInsets = UIEdgeInsetsZero;
+            } else if (item.splitRole == 1) {
+                safeInsets.bottom = 0;
+            } else {
+                safeInsets.top = 0;
+                statusBarHeight = 0;
+                peripheryInsets.top = 0;
+            }
+            enhancedWindowing = YES;
         }
     }
+    gsSyncSceneReferenceSize(item, CGSizeMake(width, height), 1, 1);
     NSMutableArray *values = [@[
         [NSValue valueWithCGRect:CGRectMake(0, 0, width, height)],
         [NSValue valueWithUIEdgeInsets:safeInsets],
         @0,
         @(statusBarHeight),
         [NSValue valueWithUIEdgeInsets:peripheryInsets],
+        @(enhancedWindowing),
     ] mutableCopy];
     if (item.splitRole != 0 && (NSUInteger)(item.orientation - 3) < 2) {
         CGAffineTransform transform = gsOrientationTransform(item.orientation);
@@ -1127,18 +1208,42 @@ void gsLayoutSplitItem(_G573996df *item) {
     item.clip.backgroundColor = [UIColor clearColor];
     if (!detached) {
         CGSize screenSize = gsFixedSize();
-        double sceneWidth = screenSize.width;
-        double sceneHeight = screenSize.height;
-        if ((NSUInteger)(item.orientation - 3) < 2) {
-            sceneWidth = screenSize.height;
-            sceneHeight = screenSize.width;
+        BOOL fitMode = gsIsSplitFitMode(item);
+        if (fitMode) {
+            double sceneWidth = screenSize.width;
+            double sceneHeight = screenSize.height;
+            if ((NSUInteger)(item.orientation - 3) < 2) {
+                sceneWidth = screenSize.height;
+                sceneHeight = screenSize.width;
+            }
+            double fitScale = MIN(rect.size.width / MAX(sceneWidth, 1.0),
+                                  rect.size.height / MAX(sceneHeight, 1.0));
+            fitScale = MIN(MAX(fitScale, 0.15), 1.0);
+            item.scale = fitScale;
+            item.clip.backgroundColor = [UIColor systemBackgroundColor];
+            item.sceneView.transform = CGAffineTransformIdentity;
+            item.sceneView.bounds = CGRectMake(0, 0, sceneWidth, sceneHeight);
+            item.sceneView.center =
+                CGPointMake(rect.size.width * 0.5, rect.size.height * 0.5);
+            item.sceneView.transform = CGAffineTransformMakeScale(fitScale, fitScale);
+        } else {
+            double sceneWidth = rect.size.width;
+            double sceneHeight = rect.size.height;
+            if (gsSplitMiniRole == item.splitRole) {
+                NSInteger savedMini = gsSplitMiniRole;
+                gsSplitMiniRole = 0;
+                CGRect fullRect = gsSplitRectForRole(gsSplitRatioCurrent, item.splitRole);
+                gsSplitMiniRole = savedMini;
+                sceneWidth = fullRect.size.width;
+                sceneHeight = fullRect.size.height;
+            }
+            item.scale = 1;
+            item.clip.backgroundColor = [UIColor clearColor];
+            item.sceneView.transform = CGAffineTransformIdentity;
+            item.sceneView.bounds = CGRectMake(0, 0, sceneWidth, sceneHeight);
+            item.sceneView.center =
+                CGPointMake(sceneWidth * 0.5, sceneHeight * 0.5);
         }
-        sceneWidth = MAX(rect.size.width, sceneWidth);
-        sceneHeight = MAX(rect.size.height, sceneHeight);
-        item.sceneView.transform = CGAffineTransformIdentity;
-        item.sceneView.bounds = CGRectMake(0, 0, sceneWidth, sceneHeight);
-        item.sceneView.center =
-            CGPointMake(sceneWidth * 0.5, sceneHeight * 0.5);
     }
     gsClearSceneBackground(item);
     gsLayoutKeyboardHost(item);
@@ -1244,10 +1349,11 @@ void gsLayoutSplitMenu(_G573996df *item, double width, double height) {
     NSString *layoutSignature = nil;
     if (item.splitMenu) {
         layoutSignature = [NSString stringWithFormat:
-            @"%@|%.3f|%.3f|%ld|%ld|%ld|%ld|%d|%ld", item.bundleId ?: @"",
+            @"%@|%.3f|%.3f|%ld|%ld|%ld|%ld|%d|%d|%ld", item.bundleId ?: @"",
             width, height, (long)item.splitRole, (long)gsFocusedSplitRole,
             (long)gsSplitMiniRole, (long)gsOrientation,
             gsIsLandscapeOnly(item) ? 1 : 0,
+            gsIsSplitFitMode(item) ? 1 : 0,
             (long)item.splitMenu.traitCollection.userInterfaceStyle];
         if (item.splitMenu.superview == item.content &&
             [objc_getAssociatedObject(item.splitMenu, &gsSplitMenuLayoutKey)
@@ -1345,6 +1451,12 @@ void gsLayoutSplitMenu(_G573996df *item, double width, double height) {
             }));
         rotateButton.tag = 0x15;
         [toolbar addSubview:rotateButton];
+        UIButton *fitButton =
+            gsSplitMenuButton(@"arrow.down.right.and.arrow.up.left", @"完整缩放", makeTarget(^(_G573996df *menuItem) {
+                gsSplitMenuFit(menuItem);
+            }));
+        fitButton.tag = 0x17;
+        [toolbar addSubview:fitButton];
         [toolbar addSubview:gsSplitMenuButton(@"square.grid.2x2", @"替换 App", makeTarget(^(_G573996df *menuItem) {
             gsSplitMenuRename(menuItem, menuItem.splitMenu.bounds.size);
         }))];
@@ -1469,12 +1581,20 @@ void gsLayoutSplitMenu(_G573996df *item, double width, double height) {
     [rotateButton setImage:gsSymbolImage(14, imageName, 6)
                   forState:UIControlStateNormal];
     rotateButton.accessibilityLabel = portrait ? @"切到竖屏" : @"切到横屏";
+    UIButton *fitButton = (UIButton *)[menu viewWithTag:0x17];
+    BOOL fitActive = gsIsSplitFitMode(item);
+    [fitButton setImage:gsSymbolImage(14,
+        fitActive ? @"arrow.up.left.and.arrow.down.right" : @"arrow.down.right.and.arrow.up.left", 6)
+               forState:UIControlStateNormal];
+    fitButton.tintColor = fitActive ? [UIColor systemBlueColor] : [UIColor labelColor];
+    fitButton.accessibilityLabel = fitActive ? @"切到自适应分屏" : @"切到完整缩放";
     if (!layoutSignature) {
         layoutSignature = [NSString stringWithFormat:
-            @"%@|%.3f|%.3f|%ld|%ld|%ld|%ld|%d|%ld", item.bundleId ?: @"",
+            @"%@|%.3f|%.3f|%ld|%ld|%ld|%ld|%d|%d|%ld", item.bundleId ?: @"",
             width, height, (long)item.splitRole, (long)gsFocusedSplitRole,
             (long)gsSplitMiniRole, (long)gsOrientation,
             gsIsLandscapeOnly(item) ? 1 : 0,
+            fitActive ? 1 : 0,
             (long)menu.traitCollection.userInterfaceStyle];
     }
     objc_setAssociatedObject(menu, &gsSplitMenuLayoutKey, layoutSignature,

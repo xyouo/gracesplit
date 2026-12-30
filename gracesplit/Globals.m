@@ -20,6 +20,8 @@ BOOL gsPrefKbToolbar = YES;
 BOOL gsPrefKbWxGlobe = YES;
 BOOL gsPrefKbSpaceMic = YES;
 BOOL gsPrefLandscapeIsland;
+BOOL gsPrefSplitFitDefault;
+NSMutableDictionary * gsSplitFitOverrides;
 BOOL gsPrefDimInactive = YES;
 BOOL gsPrefThrowClose = YES;
 BOOL gsPrefLog = YES;

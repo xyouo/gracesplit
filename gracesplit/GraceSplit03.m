@@ -945,7 +945,8 @@ void gsLayoutKeyboardHost(_G573996df *item) {
             gsKeyboardHostHeight = height;
             gsSplitFrameStamp = width;
             CGRect rect = gsSplitFrameRect(width, height, item.splitRole);
-            double scale = rect.size.width / width;
+            double itemScale = (item.splitRole != 0 && item.scale > 0.01 && item.scale < 0.999) ? item.scale : 1.0;
+            double scale = (rect.size.width / width) / itemScale;
             UIView *superview = host.superview;
             CGPoint center = host.center;
             CGAffineTransform orient = gsOrientationTransform(gsOrientation);

@@ -1059,7 +1059,7 @@ NSString *gsStartSplit(NSString *top, NSString *bottom) {
                 return;
             }
             if (gesture.state == UIGestureRecognizerStateEnded &&
-                ratio >= 0.25 && ratio < 0.75) {
+                (ratio < 0.25 || ratio >= 0.75)) {
                 gsSplitRatioCurrent = 0.5;
                 gsSetSplitFocus(ratio < 0.5 ? 1 : 2);
                 return;

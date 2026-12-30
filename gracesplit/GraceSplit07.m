@@ -1222,7 +1222,7 @@ void gsForegroundScene(id settings) {
 }
 
 void gsApplySceneValues(id settings, NSArray *values) {
-    if (values.count != 5) {
+    if (values.count < 5) {
         return;
     }
     if ([settings respondsToSelector:@selector(setFrame:)]) {
@@ -1239,6 +1239,10 @@ void gsApplySceneValues(id settings, NSArray *values) {
     }
     if ([settings respondsToSelector:@selector(setPeripheryInsets:)]) {
         [settings setPeripheryInsets:[values[4] UIEdgeInsetsValue]];
+    }
+    if (values.count >= 6 && [settings respondsToSelector:@selector(setEnhancedWindowingEnabled:)]) {
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(
+            settings, @selector(setEnhancedWindowingEnabled:), [values[5] boolValue]);
     }
 }
 
