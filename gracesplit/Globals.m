@@ -119,6 +119,7 @@ NSString * gsSplitCardPendingBundleId;
 NSString * gsCurrentVScreenTarget;
 UIGestureRecognizer * gsEdgeGestureRecognizer;
 UIGestureRecognizer * gsSplitGestureRecognizer;
+UIGestureRecognizer * gsSplitViewportGesture;
 UIGestureRecognizer * gsTapGestureRecognizer;
 _G554d6b94 * gsPanel;
 __weak id gsSwitcherController;

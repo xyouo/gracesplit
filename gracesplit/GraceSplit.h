@@ -115,6 +115,21 @@
 @interface _Gd8d8a8fa : UIGestureRecognizer
 @end
 
+@interface GSSplitViewportGesture : UIGestureRecognizer
+{
+    BOOL _armed;
+    BOOL _tracking;
+    NSInteger _role;
+    double _startX;
+    double _startY;
+    double _startDist;
+    double _startOffset;
+    double _lastY;
+    double _lastTime;
+    double _velocityY;
+}
+@end
+
 @interface _G6151d131 : UIView
 @end
 
@@ -886,6 +901,7 @@ extern NSString * gsSplitCardPendingBundleId;
 extern NSString * gsCurrentVScreenTarget;
 extern UIGestureRecognizer * gsEdgeGestureRecognizer;
 extern UIGestureRecognizer * gsSplitGestureRecognizer;
+extern UIGestureRecognizer * gsSplitViewportGesture;
 extern UIGestureRecognizer * gsTapGestureRecognizer;
 extern _G554d6b94 * gsPanel;
 extern __weak id gsSwitcherController;

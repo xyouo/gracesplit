@@ -1,4 +1,5 @@
 #import "GraceSplit.h"
+#import <UIKit/UIGestureRecognizerSubclass.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <QuartzCore/QuartzCore.h>
 #import <dispatch/dispatch.h>
@@ -528,9 +529,6 @@ void gsSetSplitCover(_G573996df *item, BOOL covered) {
 
 
 static char gsSplitScrollOffsetKey;
-static char gsSplitScrollPanKey;
-static char gsSplitScrollTargetKey;
-static char gsSplitScrollStartKey;
 static char gsSplitScrollSeqKey;
 
 static double gsSplitScrollOffset(_G573996df *item) {
@@ -564,7 +562,7 @@ static void gsUpdateScrollIndicator(_G573996df *item, UIView *sceneClip, double 
         bar = [UIView new];
         bar.tag = 0x5152;
         bar.userInteractionEnabled = NO;
-        bar.backgroundColor = [UIColor colorWithWhite:0.6 alpha:0.65];
+        bar.backgroundColor = [UIColor colorWithWhite:0.65 alpha:0.75];
         bar.layer.cornerRadius = 2.0;
         bar.alpha = 0.0;
         [sceneClip addSubview:bar];
@@ -598,78 +596,245 @@ static void gsUpdateScrollIndicator(_G573996df *item, UIView *sceneClip, double 
     }
 }
 
-static void gsHandleSplitViewportPan(_G573996df *item, UIPanGestureRecognizer *gesture) {
-    if (!item || item.splitRole == 0 || gsSplitGestureArmed || gsSplitMiniRole == item.splitRole) {
-        return;
+static void gsEnsureSplitViewportPan(_G573996df *item) {
+    (void)item;
+    Class managerClass = NSClassFromString(gsGestureManagerClassName());
+    id manager = [managerClass respondsToSelector:@selector(sharedInstance)]
+        ? [managerClass sharedInstance] : nil;
+    id gestureWindow = [manager respondsToSelector:@selector(windowForSystemGestures)]
+        ? [manager windowForSystemGestures] : nil;
+    id gestureView = gestureWindow;
+    if ([gestureWindow respondsToSelector:@selector(_systemGestureView)]) {
+        gestureView = [gestureWindow _systemGestureView];
     }
-    CGRect rect = gsSplitRectForRole(gsSplitRatioCurrent, item.splitRole);
-    double fullH = gsSplitFullHeightForItem(item);
-    double maxScroll = MAX(0.0, fullH - rect.size.height);
-    if (maxScroll < 2.0) {
-        return;
-    }
-    UIView *sceneClip = [item.clip viewWithTag:0x5150];
-    if (!sceneClip) return;
-    if (gesture.state == UIGestureRecognizerStateBegan) {
-        double cur = MIN(MAX(gsSplitScrollOffset(item), 0.0), maxScroll);
-        objc_setAssociatedObject(item, &gsSplitScrollStartKey, @(cur), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    double start = [objc_getAssociatedObject(item, &gsSplitScrollStartKey) doubleValue];
-    CGPoint trans = [gesture translationInView:item.clip];
-    double raw = start - trans.y;
-    if (gesture.state == UIGestureRecognizerStateBegan ||
-        gesture.state == UIGestureRecognizerStateChanged) {
-        double clamped = MIN(MAX(raw, 0.0), maxScroll);
-        gsSetSplitScrollOffset(item, clamped);
-        gsLayoutSplitItem(item);
-        gsUpdateScrollIndicator(item, sceneClip, rect.size.height, fullH, clamped, YES);
-    } else {
-        CGPoint vel = [gesture velocityInView:item.clip];
-        double target = raw - vel.y * 0.12;
-        target = MIN(MAX(target, 0.0), maxScroll);
-        if (target < 18.0) target = 0.0;
-        else if (maxScroll - target < 18.0) target = maxScroll;
-        gsSetSplitScrollOffset(item, target);
-        [UIView animateWithDuration:0.25 delay:0 usingSpringWithDamping:0.9
-              initialSpringVelocity:0 options:UIViewAnimationOptionAllowUserInteraction
-                         animations:^{
-            gsLayoutSplitItem(item);
-            gsUpdateScrollIndicator(item, sceneClip, rect.size.height, fullH, target, NO);
-        } completion:nil];
+    if ([gestureView isKindOfClass:UIView.class]) {
+        if (gsSplitViewportGesture.view != gestureView) {
+            [gsSplitViewportGesture.view removeGestureRecognizer:gsSplitViewportGesture];
+            if (!gsSplitViewportGesture) {
+                gsSplitViewportGesture = [[GSSplitViewportGesture alloc] initWithTarget:nil action:nil];
+                gsSplitViewportGesture.cancelsTouchesInView = NO;
+                gsSplitViewportGesture.delaysTouchesBegan = NO;
+                gsSplitViewportGesture.delaysTouchesEnded = NO;
+            }
+            [gestureView addGestureRecognizer:gsSplitViewportGesture];
+        }
     }
 }
 
-static void gsEnsureSplitViewportPan(_G573996df *item) {
-    if (!item || !item.clip) return;
-    UIPanGestureRecognizer *pan = objc_getAssociatedObject(item, &gsSplitScrollPanKey);
-    if (pan && pan.view == item.clip) return;
-    if (pan) {
-        [pan.view removeGestureRecognizer:pan];
-    }
-    _G61912705 *target = [_G61912705 new];
-    __weak _G573996df *weakItem = item;
-    target.block = (void (^)(void))^(UIPanGestureRecognizer *gesture) {
-        gsHandleSplitViewportPan(weakItem, gesture);
-    };
-    pan = [[UIPanGestureRecognizer alloc] initWithTarget:target action:@selector(fire:)];
-    pan.minimumNumberOfTouches = 2;
-    pan.maximumNumberOfTouches = 2;
-    pan.delaysTouchesBegan = NO;
-    pan.cancelsTouchesInView = YES;
-    [item.clip addGestureRecognizer:pan];
-    objc_setAssociatedObject(item, &gsSplitScrollTargetKey, target, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(item, &gsSplitScrollPanKey, pan, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+@implementation GSSplitViewportGesture
+
+- (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer *)gestureRecognizer {
+    return NO;
 }
+
+- (BOOL)canPreventGestureRecognizer:(UIGestureRecognizer *)gestureRecognizer {
+    return NO;
+}
+
+- (BOOL)touchMetricsForTouches:(NSSet<UITouch *> *)touches
+                     outCenter:(CGPoint *)outCenter
+                   outDistance:(double *)outDistance {
+    double sumX = 0.0, sumY = 0.0;
+    CGPoint pts[2];
+    NSUInteger count = 0;
+    CGAffineTransform inv = CGAffineTransformInvert(gsOrientationTransform(gsOrientation));
+    for (UITouch *t in touches) {
+        if (t.phase == UITouchPhaseEnded || t.phase == UITouchPhaseCancelled) continue;
+        CGPoint p = [self.view convertPoint:[t locationInView:self.view]
+                          toCoordinateSpace:[UIScreen mainScreen].fixedCoordinateSpace];
+        CGPoint sp = CGPointApplyAffineTransform(p, inv);
+        if (count < 2) {
+            pts[count] = sp;
+        }
+        sumX += sp.x;
+        sumY += sp.y;
+        count++;
+    }
+    if (count < 2) return NO;
+    if (outCenter) {
+        *outCenter = CGPointMake(sumX / count, sumY / count);
+    }
+    if (outDistance) {
+        *outDistance = hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    }
+    return YES;
+}
+
+- (NSUInteger)activeTouchCount:(UIEvent *)event {
+    NSUInteger count = 0;
+    for (UITouch *t in [event touchesForGestureRecognizer:self]) {
+        if (t.phase != UITouchPhaseEnded && t.phase != UITouchPhaseCancelled) {
+            count++;
+        }
+    }
+    return count;
+}
+
+- (void)armTrackingIfPossible:(UIEvent *)event {
+    if (_armed || _tracking) return;
+    if (!gsSplitTopBundleId || !gsSplitBottomBundleId || gsSplitGestureArmed) return;
+    NSSet<UITouch *> *all = [event touchesForGestureRecognizer:self];
+    CGPoint pt = CGPointZero;
+    double dist = 0.0;
+    if (![self touchMetricsForTouches:all outCenter:&pt outDistance:&dist]) return;
+    NSInteger hitRole = 0;
+    for (NSInteger r = 1; r < 3; r++) {
+        if (gsSplitMiniRole == r) continue;
+        CGRect rect = gsSplitRectForRole(gsSplitRatioCurrent, r);
+        if (CGRectContainsPoint(rect, pt)) {
+            hitRole = r;
+            break;
+        }
+    }
+    if (hitRole == 0) return;
+    _G573996df *item = gsSplitItem(hitRole);
+    if (!item || !item.clip) return;
+    CGRect rect = gsSplitRectForRole(gsSplitRatioCurrent, hitRole);
+    double fullH = gsSplitFullHeightForItem(item);
+    double maxScroll = MAX(0.0, fullH - rect.size.height);
+    if (maxScroll < 2.0) return;
+    _armed = YES;
+    _role = hitRole;
+    _startX = pt.x;
+    _startY = pt.y;
+    _startDist = dist;
+    _lastY = pt.y;
+    _lastTime = CACurrentMediaTime();
+    _velocityY = 0.0;
+    _startOffset = MIN(MAX(gsSplitScrollOffset(item), 0.0), maxScroll);
+}
+
+- (void)finishTracking {
+    _armed = NO;
+    if (!_tracking) {
+        _role = 0;
+        return;
+    }
+    NSInteger role = _role;
+    double vel = _velocityY;
+    _tracking = NO;
+    _role = 0;
+    _G573996df *item = gsSplitItem(role);
+    if (!item || item.splitRole == 0) return;
+    CGRect rect = gsSplitRectForRole(gsSplitRatioCurrent, role);
+    double fullH = gsSplitFullHeightForItem(item);
+    double maxScroll = MAX(0.0, fullH - rect.size.height);
+    double cur = gsSplitScrollOffset(item);
+    double target = MIN(MAX(cur - vel * 0.12, 0.0), maxScroll);
+    if (target < 20.0) target = 0.0;
+    else if (maxScroll - target < 20.0) target = maxScroll;
+    gsSetSplitScrollOffset(item, target);
+    UIView *sceneClip = [item.clip viewWithTag:0x5150];
+    [UIView animateWithDuration:0.25 delay:0 usingSpringWithDamping:0.9
+          initialSpringVelocity:0 options:UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+        gsLayoutSplitItem(item);
+        if (sceneClip) {
+            gsUpdateScrollIndicator(item, sceneClip, rect.size.height, fullH, target, NO);
+        }
+    } completion:nil];
+}
+
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (!gsSplitTopBundleId || !gsSplitBottomBundleId || gsSplitGestureArmed) {
+        self.state = UIGestureRecognizerStateFailed;
+        return;
+    }
+    [self armTrackingIfPossible:event];
+}
+
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (!_armed && !_tracking) {
+        [self armTrackingIfPossible:event];
+        return;
+    }
+    NSSet<UITouch *> *all = [event touchesForGestureRecognizer:self];
+    CGPoint pt = CGPointZero;
+    double dist = 0.0;
+    if (![self touchMetricsForTouches:all outCenter:&pt outDistance:&dist]) {
+        [self finishTracking];
+        return;
+    }
+    _G573996df *item = gsSplitItem(_role);
+    if (!item || item.splitRole == 0) {
+        _armed = NO;
+        _tracking = NO;
+        _role = 0;
+        return;
+    }
+    if (!_tracking) {
+        double dx = fabs(pt.x - _startX);
+        double dy = fabs(pt.y - _startY);
+        double dDist = fabs(dist - _startDist);
+        if (dDist > 28.0 && dDist > dy * 1.1) {
+            _armed = NO;
+            _role = 0;
+            return;
+        }
+        if (dx > 18.0 && dx > dy * 1.25) {
+            _armed = NO;
+            _role = 0;
+            return;
+        }
+        if (dy < 8.0) {
+            return;
+        }
+        _tracking = YES;
+        _startY = pt.y;
+        _lastY = pt.y;
+        _lastTime = CACurrentMediaTime();
+        _velocityY = 0.0;
+        CGRect startRect = gsSplitRectForRole(gsSplitRatioCurrent, _role);
+        double startFullH = gsSplitFullHeightForItem(item);
+        double startMax = MAX(0.0, startFullH - startRect.size.height);
+        _startOffset = MIN(MAX(gsSplitScrollOffset(item), 0.0), startMax);
+        return;
+    }
+    double now = CACurrentMediaTime();
+    double dt = now - _lastTime;
+    if (dt > 0.001) {
+        _velocityY = (pt.y - _lastY) / dt;
+        _lastY = pt.y;
+        _lastTime = now;
+    }
+    CGRect rect = gsSplitRectForRole(gsSplitRatioCurrent, _role);
+    double fullH = gsSplitFullHeightForItem(item);
+    double maxScroll = MAX(0.0, fullH - rect.size.height);
+    double clamped = MIN(MAX(_startOffset - (pt.y - _startY), 0.0), maxScroll);
+    gsSetSplitScrollOffset(item, clamped);
+    gsLayoutSplitItem(item);
+    UIView *sceneClip = [item.clip viewWithTag:0x5150];
+    if (sceneClip) {
+        gsUpdateScrollIndicator(item, sceneClip, rect.size.height, fullH, clamped, YES);
+    }
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if ((_armed || _tracking) && [self activeTouchCount:event] < 2) {
+        [self finishTracking];
+    }
+    if ([self activeTouchCount:event] == 0) {
+        self.state = UIGestureRecognizerStateFailed;
+    }
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self finishTracking];
+    self.state = UIGestureRecognizerStateCancelled;
+}
+
+- (void)reset {
+    _armed = NO;
+    _tracking = NO;
+    _role = 0;
+    [super reset];
+}
+
+@end
 
 void gsCleanupSplitViewport(_G573996df *item) {
     if (!item) return;
     gsSetSplitScrollOffset(item, 0.0);
-    UIPanGestureRecognizer *pan = objc_getAssociatedObject(item, &gsSplitScrollPanKey);
-    if (pan) {
-        [pan.view removeGestureRecognizer:pan];
-        objc_setAssociatedObject(item, &gsSplitScrollPanKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(item, &gsSplitScrollTargetKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
     UIView *sceneClip = [item.clip viewWithTag:0x5150];
     if (sceneClip) {
         if (item.sceneView && item.sceneView.superview == sceneClip) {
@@ -756,6 +921,15 @@ void gsSplitMenuFit(_G573996df *item) {
     [UIView animateWithDuration:0.25 animations:^{
         gsLayoutSplitItem(item);
     }];
+    if (nextCompat) {
+        UIView *sceneClip = [item.clip viewWithTag:0x5150];
+        CGRect rect = gsSplitRectForRole(gsSplitRatioCurrent, item.splitRole);
+        double fullH = gsSplitFullHeightForItem(item);
+        if (sceneClip) {
+            gsUpdateScrollIndicator(item, sceneClip, rect.size.height, fullH,
+                                    gsSplitScrollOffset(item), NO);
+        }
+    }
 }
 
 void gsUpdateSceneSettings(_G573996df *item) {
@@ -1431,6 +1605,10 @@ void gsLayoutSplitItem(_G573996df *item) {
             gsSplitMiniRole = savedMini;
             sceneWidth = fullRect.size.width;
             sceneHeight = fullRect.size.height;
+        }
+        if (fabs(item.sceneView.bounds.size.width - sceneWidth) > 0.5 ||
+            fabs(item.sceneView.bounds.size.height - sceneHeight) > 0.5) {
+            gsSyncSceneReferenceSize(item, CGSizeMake(sceneWidth, sceneHeight), 1, 1);
         }
         item.scale = 1;
         item.sceneView.transform = CGAffineTransformIdentity;

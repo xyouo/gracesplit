@@ -1549,8 +1549,9 @@ void gsBuildFloatWindow(CGPoint spot, _G573996df *item) {
             {&gsTapGestureRecognizer, _Gd8d8a8fa.class},
             {&gsSplitGestureRecognizer, _G20f87281.class},
             {&gsEdgeGestureRecognizer, _G5693c548.class},
+            {&gsSplitViewportGesture, GSSplitViewportGesture.class},
         };
-        for (NSUInteger i = 0; i < 3; i++) {
+        for (NSUInteger i = 0; i < 4; i++) {
             UIGestureRecognizer *recognizer = *recognizers[i].slot;
             if (recognizer.view != gestureView) {
                 [recognizer.view removeGestureRecognizer:recognizer];
